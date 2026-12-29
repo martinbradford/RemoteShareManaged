@@ -87,6 +87,10 @@ dotnet build
 dotnet test
 ```
 
+## Changes
+
+- **December 2026:** the µ-law codec was rewritten from the G.711 standard. Please use the current version.
+
 ## Acknowledgements
 
 This library is the result of a substantial reverse-engineering effort of the SCU-LAN10
