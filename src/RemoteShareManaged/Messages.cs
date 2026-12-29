@@ -4,7 +4,7 @@ namespace RemoteShareManaged.Protocol;
 
 /// <summary>
 /// Device channel indices used in all Send* calls.
-/// Matches the device_index_n enum in the original Yaesu RemoteShare.dll.
+/// The SCU-LAN10 identifies each of its channels by one of these numbers.
 /// </summary>
 public enum DeviceIndex : int
 {
@@ -22,8 +22,7 @@ public enum DeviceIndex : int
 // ── Message IDs ───────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Message type identifiers returned by RecvFrameValidation (Header_RS.mid).
-/// Values are the exact integers from the original MID_NAME enum.
+/// Message type numbers, as carried in the message header.
 /// </summary>
 public enum MidName : ushort
 {
@@ -58,7 +57,7 @@ public static class ScuPorts
     public const int Scope = 50003;
 }
 
-// ── Buffer size constants (matching original DLL) ─────────────────────────────
+// ── Buffer size constants ─────────────────────────────
 
 public static class BufferSizes
 {
@@ -77,17 +76,17 @@ public static class BufferSizes
 /// ALL port 50000 packets use the ZZ-frame type byte as the message
 /// discriminator — the decoded payload is NOT a Header_RS for handshake packets.
 ///
-/// Only after the handshake completes do DLL-level packets appear, which
+/// Only after the handshake completes do session-level packets appear, which
 /// contain a Header_RS struct (dev_id, mid, len) in the decoded payload.
 ///
 /// Two-layer structure:
 ///   Handshake packets (ZzType 0x18, 0x1a, 0x0e etc.):
 ///     ZzType is the message ID. Payload is opaque per-packet data.
-///   DLL-level packets (ZzType TBD from post-handshake capture):
+///   session-level packets (ZzType TBD from post-handshake capture):
 ///     ZzType identifies the packet class.
 ///     Decoded payload starts with Header_RS { dev_id, mid, len }.
 ///
-/// Memory layout of Header_RS (Pack=1, for DLL-level packets only):
+/// Memory layout of Header_RS (Pack=1, for session-level packets only):
 ///   payload[0-1]  dev_id  ushort
 ///   payload[2-3]  mid     ushort  ← MidName
 ///   payload[4-5]  len     ushort
@@ -95,11 +94,11 @@ public static class BufferSizes
 /// </summary>
 public readonly record struct ReceivedFrame(
     byte ZzType,   // ZZ-frame type byte — the primary discriminator
-    MidName Mid,      // Header_RS.mid (only valid for DLL-level packets)
+    MidName Mid,      // Header_RS.mid (only valid for session-level packets)
     ushort DevId,
     ushort Length,
     byte[] Payload,  // ZZ-decoded payload (raw[9..] XOR raw[12])
-    byte[] Raw       // original undecoded UDP payload — needed for FUN decode
+    byte[] Raw       // original undecoded UDP payload — needed to unscramble it
 )
 {
     /// <summary>
@@ -117,7 +116,7 @@ public readonly record struct ReceivedFrame(
         byte[] payload = new byte[count];
         Buffer.BlockCopy(buf, 0, payload, 0, count);
 
-        // Try to extract Header_RS fields — only meaningful for DLL-level packets
+        // Try to extract Header_RS fields — only meaningful for session-level packets
         MidName mid = MidName.Null;
         ushort devId = 0;
         ushort length = 0;
@@ -135,7 +134,7 @@ public readonly record struct ReceivedFrame(
     // ── Typed payload accessors ───────────────────────────────────────────────
 
     /// <summary>
-    /// MID_LoginAns payload (DLL-level, payload[6+]):
+    /// MID_LoginAns payload (session-level, payload[6+]):
     ///   [0-3]  session.sid  uint
     ///   [4-7]  result       uint  (0 = success)
     ///   [8-13] macAddr      byte[6]

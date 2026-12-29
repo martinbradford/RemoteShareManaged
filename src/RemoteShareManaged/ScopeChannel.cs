@@ -32,9 +32,9 @@ namespace RemoteShareManaged
     ///     [3:6]   00 00 01
     ///     [6]     kl  (seq byte)
     ///     [7]     kh  (nonceB = -(seq*0x60)&amp;0xff)
-    ///     [8+]    FUN-encoded payload
+    ///     [8+]    scrambled payload
     ///
-    ///   FUN decoded payload:
+    ///   unscrambled payload:
     ///     fun[0:2]   = len (LE)      = 0x0006
     ///     fun[2:4]   = MID (LE)      = 0x0185
     ///     fun[4:6]   = data_len (LE) = 0x1000 = 4096
@@ -511,14 +511,14 @@ namespace RemoteShareManaged
 
         private void ProcessScopeFrame(byte[] raw)
         {
-            // Need at least ZZ header (8 bytes) + FUN header (10 bytes)
+            // Need at least ZZ header (8 bytes) + scrambled-frame header (10 bytes)
             if (raw.Length < 18)
                 return;
 
             byte kl = raw[6];
             byte kh = raw[7];
 
-            // Decode FUN header fields directly
+            // Decode scrambled-frame header fields directly
             // fun[i] = ((-i) & 0xff) ^ raw[8+i] ^ kl ^ kh
             int mid = (((-2) & 0xff) ^ raw[10] ^ kl ^ kh)
                     | ((((-3) & 0xff) ^ raw[11] ^ kl ^ kh) << 8);
@@ -545,7 +545,7 @@ namespace RemoteShareManaged
             int available = Math.Min(FrameSize, raw.Length - 18);
             for (int i = 0; i < available; i++)
             {
-                int j = 10 + i;  // position in FUN stream
+                int j = 10 + i;  // position in scrambled-frame stream
                 frameData[i] = (byte)(((-j) & 0xff) ^ raw[18 + i] ^ kl ^ kh);
             }
             // Bytes [available..FrameSize-1] remain 0 from array initialisation.
@@ -582,7 +582,7 @@ namespace RemoteShareManaged
         /// and fire FrameReceived once as if it arrived from the network.
         ///
         /// Use this to:
-        ///   - Verify that our RawFrame matches the Yaesu app's ScopeRead buffer exactly
+        ///   - Verify that our RawFrame matches the frame the unit sends exactly
         ///   - Experiment with zeroing frame regions to map display semantics
         ///   - Compare our rendering against the Yaesu app rendering of identical data
         ///

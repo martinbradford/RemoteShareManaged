@@ -10,7 +10,7 @@ namespace RemoteShareManaged.Codec;
 ///   [6-7]  key_word        16-bit encryption key (derived from frame counter)
 ///   [8+]   encoded payload
 ///
-/// Encryption algorithm (exact — from RemoteShare.dll FUN_10003c30/FUN_10003cf0):
+/// Payload scrambling:
 ///   counter = ++_frameCounter
 ///   k = counter * 0x2000 ^ counter
 ///   k ^= k >> 17

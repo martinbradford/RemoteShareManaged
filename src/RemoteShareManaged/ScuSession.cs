@@ -12,7 +12,7 @@ namespace RemoteShareManaged;
 /// <summary>
 /// Manages the full SCU-LAN10 connection lifecycle.
 ///
-/// Connection sequence (authoritative — from frmTopMain.doLogin):
+/// Connection sequence:
 ///   1.  Open four UDP paths (ports 50000–50003)
 ///   2.  5× SendHchk (sid=0, dev=LoginSession)
 ///   3.  SendLogin → wait MID_LoginAns → extract sid + MAC
@@ -46,7 +46,7 @@ public sealed class ScuSession : IAsyncDisposable
 
     private uint _seq;          // outgoing ZZ-frame sequence counter, starts at 1
     private byte _catCmdCounter; // dec[9] in type 0x19 CAT send packets (legacy ZZ path)
-    private ushort _catPktId;      // FUN SendCatWrite packet ID, increments per write
+    private ushort _catPktId;      // SendCatWrite packet ID, increments per write
 
     private byte NextSeq() => (byte)(++_seq);
 
@@ -143,7 +143,7 @@ public sealed class ScuSession : IAsyncDisposable
 
             // Steps 3b-3f — KEY EXCHANGE → AUTH BLOB → CONFIG → INIT
             // This is the full port 50000 handshake that must complete
-            // before the DLL-level commands (SendLogin etc.) are sent
+            // before the session-level commands (SendLogin etc.) are sent
             if (!await DoHandshakeAsync(ct))
                 return false;
 
@@ -308,8 +308,8 @@ public sealed class ScuSession : IAsyncDisposable
         var authAck2 = await _control.WaitForZzTypeAsync(0x1a, TimeSpan.FromMilliseconds(_t.StepTimeoutMs), ct);
         _log.LogDebug("AUTH-ACK received ({N} of 2)", authAck2.HasValue ? 2 : 1);
 
-        // CONFIG A + B = SendCatOpen ×2 (confirmed from decompiled RemoteShare.dll).
-        // Uses FUN_10003c30 encoding with SID = helloAckNonce ^ 0x08.
+        // CONFIG A + B = SendCatOpen ×2.
+        // Uses scrambled-frame encoding with SID = helloAckNonce ^ 0x08.
         // Registers this client (SID + recvPort=50001) with the SCU so it will
         // respond to RR1$ with directed 0x10 packets (not just the 0x18 broadcast).
         _control.Send(ZzFrameCodec.BuildSendCatOpen(NextSeq(), _helloAckNonce));
@@ -320,7 +320,7 @@ public sealed class ScuSession : IAsyncDisposable
             _log.LogWarning("CONFIG ACK not received — continuing");
 
         // INIT packets — required for a cold SCU to reach the state where port 50001
-        // RR1$/CH0$/DO< gets the 0x10/0x12 ACK response. The DLL can skip these
+        // RR1$/CH0$/DO< gets the 0x10/0x12 ACK response. Yaesu's program can skip these
         // because it always runs after a full Yaesu app session that already sent INIT.
         // Without INIT on a cold SCU, RR1$ only gets the 0x18 broadcast, not the
         // 0x10 directed response needed to open the CAT channel.
@@ -346,10 +346,10 @@ public sealed class ScuSession : IAsyncDisposable
 
     /// <summary>
     /// After the port 50000 handshake, activate the CAT channel on port 50001
-    /// using the same FUN_10003c30 protocol as the Yaesu app.
+    /// using scrambled frames (see <see cref="RsFrameCodec"/>).
     ///
     /// Confirmed from cold-start Yaesu trace:
-    ///   1. SendDevPortConnect (FUN 0x0e, MID=0x0104) — activates channel
+    ///   1. SendDevPortConnect (type 0x0e, MID=0x0104) — activates channel
     ///   2. SCU responds with 0x0e ACK
     ///   3. SendCatWrite ×3 (PS1; AI0; AI;) at +30ms, repeated on 30ms timer
     ///   4. SCU responds with 0x10×2 + 0x12×2 (UsbCat data frames)
@@ -455,7 +455,7 @@ public sealed class ScuSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Send a raw byte payload as a SendCatWrite FUN packet.
+    /// Send a raw byte payload as a SendCatWrite scrambled packet.
     /// Used for commands with non-printable bytes (e.g. SP command).
     /// </summary>
     private void SendCatWriteRaw(ref ushort pktId, byte[] payload)
@@ -616,7 +616,7 @@ public sealed class ScuSession : IAsyncDisposable
     /// <summary>
     /// 0x15 'CG&lt;' query command (dec[13:] = 43 47 3c) — triggers SCU to
     /// respond with a 0x1a packet containing the current VFO-A frequency.
-    /// Confirmed from DLL Wireshark capture at 21.879123 MHz.
+    /// Confirmed from Wireshark capture at 21.879123 MHz.
     /// </summary>
     private static readonly byte[] FreqQueryCmd = [0x43, 0x47, 0x3c];
 
@@ -658,7 +658,7 @@ public sealed class ScuSession : IAsyncDisposable
         {
             await foreach (var frame in _cat!.Frames.ReadAllAsync(_cts.Token))
             {
-                // All SCU→PC responses on port 50001 use FUN_10003c30 encoding.
+                // All SCU→PC responses on port 50001 use scrambled-frame encoding.
                 // MID = 0x0185 (UsbCat_WriteAns).
                 // The full CAT response string = ASCII bytes at fun[10..] up to ';'.
                 // fun[10:14] holds the first 4 chars (stored as LE uint32 ASCII).
@@ -694,7 +694,7 @@ public sealed class ScuSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Decode a FUN_10003c30-encoded SCU→PC response on port 50001.
+    /// Decode a scrambled-frame encoded SCU→PC response on port 50001.
     /// Returns the full ASCII CAT string (e.g. "FA028500000;" "IF001028500000+000000200000;")
     /// or null if the packet doesn't contain a valid CAT response.
     /// </summary>
@@ -702,7 +702,7 @@ public sealed class ScuSession : IAsyncDisposable
     {
         if (raw.Length < 18)
             return null;  // too short for any valid response
-        // FUN decode
+        // Unscramble
         byte kl = raw[6], kh = raw[7];
         var fun = new byte[raw.Length - 8];
         for (int i = 0; i < fun.Length; i++)
@@ -731,7 +731,7 @@ public sealed class ScuSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Decode the FUN-encoded payload from a port 50001 packet and return the
+    /// Decode the scrambled payload from a port 50001 packet and return the
     /// 15-byte binary meter data if the packet is an SPM response.
     ///
     /// SPM serial format: fun[10..24] = "SPM" + 12 meter bytes + BCC, fun[25] = ';'
@@ -744,13 +744,13 @@ public sealed class ScuSession : IAsyncDisposable
     /// </summary>
     private static byte[]? DecodeFunBinaryPayload(byte[] raw)
     {
-        // Need: 8 ZZ header + 10 FUN header + 15 payload + 1 ';' = 34 bytes minimum
+        // Need: 8 ZZ header + 10 scrambled-frame header + 15 payload + 1 ';' = 34 bytes minimum
         if (raw.Length < 34)
             return null;
 
         byte kl = raw[6], kh = raw[7];
 
-        // Decode only as many bytes as we need (FUN header + 16 bytes of payload+';')
+        // Decode only as many bytes as we need (scrambled-frame header + 16 bytes of payload+';')
         const int needed = 26;  // fun[0..25]: 10-byte header + 15-byte payload + ';'
         var fun = new byte[Math.Min(needed, raw.Length - 8)];
         for (int i = 0; i < fun.Length; i++)
@@ -800,7 +800,7 @@ public sealed class ScuSession : IAsyncDisposable
 
     /// <summary>
     /// Send a 0x15 query command to the SCU (triggers a 0x1a response with state data).
-    /// 'CG&lt;' queries VFO-A frequency. Confirmed from DLL Wireshark trace.
+    /// 'CG&lt;' queries VFO-A frequency. Confirmed from Wireshark trace.
     /// </summary>
     private void SendCatQuery(byte[] queryData)
     {
@@ -930,7 +930,7 @@ public sealed class ScuSession : IAsyncDisposable
 
     /// <summary>
     /// Send a Yaesu ASCII CAT command to the radio via the SCU-LAN10.
-    /// The command is wrapped in a FUN_10003c30-encoded SendCatWrite packet
+    /// The command is wrapped in a scrambled-frame encoded SendCatWrite packet
     /// (same encoding used by SetFrequencyAsync and the Yaesu app itself).
     /// Examples: "FA;" "MD;" "MD0;" "PC;" "SM0;" "TX;" "RX;"
     /// </summary>
@@ -957,7 +957,7 @@ public sealed class ScuSession : IAsyncDisposable
         string prefix = vfoB ? "FB0" : "FA0";
         string cmd = prefix + (freqHz % 100_000_000).ToString("D8") + ";";
         _log.LogDebug("SetFrequency: {Cmd}", cmd);
-        // Use SendCatWrite (FUN format) — same encoding used by Yaesu app
+        // Use SendCatWrite (scrambled format) — same encoding used by Yaesu app
         _cat.Send(ZzFrameCodec.BuildSendCatWrite(NextSeq(), _helloAckNonce,
                                                   ++_catPktId,
                                                   System.Text.Encoding.ASCII.GetBytes(cmd)));

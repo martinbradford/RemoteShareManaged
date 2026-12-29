@@ -220,7 +220,7 @@ public sealed class RemotePath : IAsyncDisposable
 
     /// <summary>
     /// Wait for a frame with a specific Header_RS MidName.
-    /// Used for DLL-level command/response packets after handshake completes.
+    /// Used for session-level command/response packets after handshake completes.
     /// </summary>
     public async ValueTask<ReceivedFrame?> WaitForMidAsync(
         MidName expected, TimeSpan timeout, CancellationToken ct = default)
