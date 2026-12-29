@@ -5,7 +5,7 @@ using Xunit;
 namespace RemoteShareManaged.Tests;
 
 /// <summary>
-/// Steady-state keepalives, checked against the decoded FUN payloads of a
+/// Steady-state keepalives, checked against the unscrambled payloads of a
 /// Yaesu app capture (2026-10-19, session SID 0x15 → helloAckNonce 0x1d):
 ///   50000: 00 00 07 01 04 00 15 00 00 00
 ///   50001: 01 00 07 01 04 00 15 00 00 00

@@ -1042,7 +1042,7 @@ public static class ZzFrameCodec
 
 
     /// <summary>
-    /// Build the steady-state keepalive (FUN 0x0e, MID 0x0107) for one port.
+    /// Build the steady-state keepalive (type 0x0e, MID 0x0107) for one port.
     /// The Yaesu app sends one per port about once a second — dev 0 on 50000,
     /// dev 1 on 50001, dev 6 on 50003 — and the SCU acknowledges each (0x0b on
     /// 50000, MID 0x0187 on 50001/50003). Confirmed from a Yaesu capture 2026-10-19.

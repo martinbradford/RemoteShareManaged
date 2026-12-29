@@ -178,7 +178,7 @@ public sealed class AudioChannel : IAsyncDisposable
         {
             WaveFormat = wireFormat,
             // 10 ms buffers, NAudio's default buffer count — the same as the
-            // Yaesu app (frmTopMain.audioSessionThread_Start).
+            // Yaesu app.
             BufferMilliseconds = 10,
             DeviceNumber = _waveInDevice,
         };
@@ -373,8 +373,8 @@ public sealed class AudioChannel : IAsyncDisposable
     // ── TX ────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Send mic audio straight from the WaveIn callback, as the Yaesu app does
-    /// (frmTopMain.myRecorder_DataAvailable → SendAudioWave). Each 10 ms capture
+    /// Send mic audio straight from the WaveIn callback, as the Yaesu app
+    /// does. Each 10 ms capture
     /// buffer goes out as soon as it is recorded, so the send cadence is the
     /// capture device's own steady 10 ms tick.
     ///
