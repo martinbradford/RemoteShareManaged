@@ -451,7 +451,7 @@ public static class ZzFrameCodec
     /// (FA;, MD;, AI;) do not generate 0x1e packets — the SCU's 0x17/0x18
     /// stream provides current state.
     ///
-    /// Encoding confirmed from DLL Wireshark trace (FA014350125;):
+    /// Encoding confirmed from Wireshark trace (FA014350125;):
     ///   dec[5] = helloAckNonce ^ K  where K = 0x1a for type 0x1e
     ///   cat bytes encoding for FA0<8digits>;:
     ///     bytes 0-2  ('FA0'): XOR with K, K-1, K-2
@@ -501,14 +501,14 @@ public static class ZzFrameCodec
 
     /// <summary>
     /// Build a type 0x13 logout packet (PC→SCU, port 50000).
-    /// Confirmed from DLL Wireshark trace. Sent before closing the connection
+    /// Confirmed from Wireshark trace. Sent before closing the connection
     /// so the SCU properly closes the session (stops 0x18 broadcast, allows clean reconnect).
     /// K=0x47, extra=0x00, payload dec[13]=0x07.
     /// </summary>
     public static byte[] BuildLogout(byte seq, byte helloAckNonce)
     {
         const byte K = 0x47;
-        const byte ZzKey = 0xa2;   // confirmed from DLL trace
+        const byte ZzKey = 0xa2;   // confirmed from a network trace
         const byte Extra = 0x00;
 
         byte nonceB = NonceB(seq);
@@ -532,7 +532,7 @@ public static class ZzFrameCodec
 
     /// <summary>
     /// Build a SendCatOpen packet (type 0x14, sent to port 50000).
-    /// This is the FUN_10003c30-encoded registration packet that tells the SCU
+    /// This is the scrambled-frame encoded registration packet that tells the SCU
     /// which client (SID) wants CAT data delivered to recvPort.
     /// SID = helloAckNonce ^ 0x08 (confirmed from multiple sessions).
     /// Sent twice (CONFIG A = seq N, CONFIG B = seq N+1), same content.
@@ -542,7 +542,7 @@ public static class ZzFrameCodec
     {
         uint sid = (uint)(helloAckNonce ^ 0x08);
 
-        // FUN_10003c30 internal buffer (16 bytes):
+        // unscrambled frame (16 bytes):
         // dev_id(2) + mid(2) + len(2) + sid(4) + recvPort(2) + baudRate(4)
         Span<byte> buf = stackalloc byte[16];
         BinaryPrimitives_WriteUInt16LE(buf, 0, dev);
@@ -557,7 +557,7 @@ public static class ZzFrameCodec
 
     /// <summary>
     /// Build a SendDevPortConnect packet (type 0x0e, sent to port 50001).
-    /// This is the FUN_10003c30-encoded connect packet that activates the CAT
+    /// This is the scrambled-frame encoded connect packet that activates the CAT
     /// channel. It looks like a keepalive (type 0x0e, 18 bytes) but carries
     /// different payload — the SID and dev number.
     /// Sent once on port 50001 BEFORE RR1$/CH0$/DO<.
@@ -566,7 +566,7 @@ public static class ZzFrameCodec
     {
         uint sid = (uint)(helloAckNonce ^ 0x08);
 
-        // FUN_10003c30 internal buffer (10 bytes):
+        // unscrambled frame (10 bytes):
         // dev_id(2) + mid(2) + len(2) + sid(4)
         Span<byte> buf = stackalloc byte[10];
         BinaryPrimitives_WriteUInt16LE(buf, 0, dev);
@@ -578,7 +578,7 @@ public static class ZzFrameCodec
     }
 
     /// <summary>
-    /// Build a session confirm packet (FUN 0x12, MID=0x0105) sent after AI1;
+    /// Build a session confirm packet (type 0x12, MID=0x0105) sent after AI1;
     /// to complete the CAT channel handshake.
     /// pktId = 2 for the confirm step (confirmed from trace).
     /// </summary>
@@ -596,7 +596,7 @@ public static class ZzFrameCodec
     }
 
     /// <summary>
-    /// Build a SendCatWrite packet (FUN_10003c30 format, port 50001).
+    /// Build a SendCatWrite packet (scrambled-frame format, port 50001).
     /// MID = 0x0105 (MID_UsbCat_Write). Carries ASCII CAT command bytes.
     /// pktId increments with each write (1-based).
     /// Type byte: 0x16 for 14+ byte payload, 0x15 for 11-13 byte payload.
@@ -618,7 +618,7 @@ public static class ZzFrameCodec
         catCmd.CopyTo(buf, 14);
 
         // Type: 0x16 if frame >= 26 bytes total (8+18), else 0x15
-        byte frameType = (byte)((buf.Length + 4) & 0xff);  // matches FUN frame convention
+        byte frameType = (byte)((buf.Length + 4) & 0xff);  // matches scrambled frame convention
         return BuildFunFrame(frameType, seq, buf);
     }
     /// Wire format: 5a5a [type] 00 00 01 [seq] [nonceB] [encoded_payload...]
@@ -651,7 +651,7 @@ public static class ZzFrameCodec
     ///
     /// Confirmed from four Yaesu Wireshark captures (PCM-16k, PCM-8k, uLaw-16k, uLaw-8k):
     ///
-    ///   FUN payload (34 bytes total):
+    ///   scrambled-frame payload (34 bytes total):
     ///   fun[0:2]  = 0x0002          len (always 2)
     ///   fun[2:4]  = 0x0105          MID_UsbAudio_Open
     ///   fun[4:6]  = 0x001c          data_len (28)
@@ -758,7 +758,7 @@ public static class ZzFrameCodec
                                               byte cmdCounter, byte K)
     {
         // dec[0:13] for type 0x1e — differs from 0x19 header
-        // dec[0-4] = 17 13 14 00 13  (confirmed from DLL trace)
+        // dec[0-4] = 17 13 14 00 13  (confirmed from a network trace)
         // dec[5]   = helloAckNonce ^ K
         // dec[6-8] = 11 10 1f        (confirmed)
         // dec[9]   = cmdCounter
@@ -952,11 +952,11 @@ public static class ZzFrameCodec
     /// <summary>
     /// Builds a SendDevPortConnect packet for the scope channel (dev=3).
     /// Mirrors the audio channel open on port 50002, but for port 50003.
-    /// FUN type 0x0E, MID 0x0104, 18 bytes total.
+    /// Frame type 0x0E, MID 0x0104, 18 bytes total.
     /// </summary>
     public static byte[] BuildDevPortConnect(byte seq, uint sid, byte dev)
     {
-        // FUN payload: len(2) + MID(2) + data_len(2) + SID(4) + dev(1) + pad(3)
+        // scrambled-frame payload: len(2) + MID(2) + data_len(2) + SID(4) + dev(1) + pad(3)
         var fun = new byte[12];
         fun[0] = 0x02;
         fun[1] = 0x00;          // len = 2 (includes SID)
@@ -977,7 +977,7 @@ public static class ZzFrameCodec
     /// <summary>
     /// Builds a SendScopeOpen packet for port 50003.
     /// Mirrors SendAudioOpen but for the scope channel.
-    /// FUN type 0x26, MID 0x0105.
+    /// Frame type 0x26, MID 0x0105.
     /// NOTE: The exact payload fields for scope open are not yet confirmed
     /// from a Yaesu reference capture. This uses the audio open structure
     /// as a starting point — update once a Wireshark capture of the

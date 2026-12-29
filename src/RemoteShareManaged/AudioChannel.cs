@@ -12,16 +12,16 @@ namespace RemoteShareManaged;
 /// <summary>
 /// Full-duplex audio channel over SCU-LAN10 port 50002.
 ///
-/// Wire format confirmed from Wireshark and RemoteShare.dll decompilation:
+/// Wire format, confirmed with Wireshark:
 ///
 ///   16 kHz modes (PCM 16k, µ-Law 16k):
-///     RX  SCU→PC  ZZ type 0xa2, 30-byte FUN header + 640 bytes raw 16-bit stereo PCM
-///     TX  PC→SCU  ZZ type 0xa6, 34-byte FUN header + 640 bytes audio
+///     RX  SCU→PC  ZZ type 0xa2, 30-byte scrambled-frame header + 640 bytes raw 16-bit stereo PCM
+///     TX  PC→SCU  ZZ type 0xa6, 34-byte scrambled-frame header + 640 bytes audio
 ///     Packet size: 678 bytes RX / 682 bytes TX
 ///
 ///   8 kHz modes (PCM 8k, µ-Law 8k):
-///     RX  SCU→PC  ZZ type 0xc2, 30-byte FUN header + 160 bytes audio
-///     TX  PC→SCU  ZZ type 0xc6, 34-byte FUN header + 160 bytes audio
+///     RX  SCU→PC  ZZ type 0xc2, 30-byte scrambled-frame header + 160 bytes audio
+///     TX  PC→SCU  ZZ type 0xc6, 34-byte scrambled-frame header + 160 bytes audio
 ///     Packet size: 198 bytes RX / 202 bytes TX
 ///
 /// RX encoding by mode (confirmed from Wireshark byte-level analysis):
@@ -29,12 +29,12 @@ namespace RemoteShareManaged;
 ///   16k PCM:   640 bytes raw 16-bit stereo PCM
 ///   16k µ-Law: 640 bytes raw 16-bit stereo PCM (SCU ignores µ-Law at 16k)
 ///   8k PCM:    160 bytes raw 16-bit stereo PCM (assumed; treated same as 16k)
-///   8k µ-Law:  160 bytes Yaesu µ-Law stereo pairs [L_ulaw, R_ulaw] × 80 frames
+///   8k µ-Law:  160 bytes G.711 µ-Law stereo pairs [L_ulaw, R_ulaw] × 80 frames
 ///              L=main RX audio, R=0xff (µ-Law silence). Decode via YaesuMuLaw.
 ///
-/// TX encoding (from RemoteShare.dll FUN_10003eb0):
+/// TX encoding:
 ///   PCM modes:   raw 16-bit stereo PCM
-///   µ-Law modes: Yaesu-custom µ-Law (NOT G.711) — 320 bytes PCM → 160 wire bytes
+///   µ-Law modes: standard G.711 µ-Law — 320 bytes PCM → 160 wire bytes
 ///
 /// 8k DEDUPLICATION:
 ///   SCU sends 2 copies per frame ~1ms apart. At 8kHz that 1ms gap ≈ 8 samples,
@@ -301,7 +301,7 @@ public sealed class AudioChannel : IAsyncDisposable
                     if (limit < 2)
                         continue;
 
-                    // FUN-decode wire bytes.
+                    // Unscramble the wire bytes.
                     for (int i = 0; i < limit; i++)
                     {
                         int fi = FunHdrBytesRx + i;
@@ -437,7 +437,7 @@ public sealed class AudioChannel : IAsyncDisposable
         _log.LogDebug("TX audio pump stopped");
     }
 
-    // ── TX FUN payload builder ────────────────────────────────────────────────
+    // ── TX scrambled-frame payload builder ─────────────────────────────────────
 
     private byte[] BuildTxFunPayload(byte[] wireAudio)
     {

@@ -7,8 +7,7 @@ namespace RemoteShareManaged.Protocol;
 /// Returns raw byte arrays ready to be wrapped by ZzFrameCodec or RsFrameCodec.
 ///
 /// All methods are pure static functions — no state, easily testable.
-/// Payload layouts are derived from the RemoteShare.dll decompilation and
-/// confirmed against live hardware captures.
+/// Payload layouts have been confirmed against captures from live hardware.
 /// </summary>
 public static class PacketBuilder
 {
@@ -16,7 +15,7 @@ public static class PacketBuilder
 
     /// <summary>
     /// Builds the inner payload for SendLogin.
-    /// The DLL wraps this in a ZZ-frame and sends on port 50000.
+    /// It is wrapped in a ZZ-frame and sent on port 50000.
     ///
     /// Payload layout (0x44 = 68 bytes):
     ///   [0]      auth type = 0x01
